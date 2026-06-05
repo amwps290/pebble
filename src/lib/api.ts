@@ -6,6 +6,7 @@ export type {
   AccountProxyMode,
   AccountProxySetting,
   AddAccountRequest,
+  AddRssFeedRequest,
   AdvancedSearchQuery,
   AppLogSnapshot,
   Attachment,
@@ -27,6 +28,9 @@ export type {
   PrivacyMode,
   RenderedHtml,
   Rule,
+  RssFeed,
+  RssItem,
+  RssItemSummary,
   SearchHit,
   SnoozedMessage,
   ThreadSummary,
@@ -59,6 +63,9 @@ import type {
   PrivacyMode,
   RenderedHtml,
   Rule,
+  RssFeed,
+  RssItem,
+  RssItemSummary,
   SearchHit,
   SnoozedMessage,
   ThreadSummary,
@@ -343,6 +350,10 @@ export async function openDefaultMailSettings(): Promise<void> {
   return invoke<void>("open_default_mail_settings");
 }
 
+export async function openExternalUrl(url: string): Promise<void> {
+  return invoke<void>("open_external_url", { url });
+}
+
 export async function dismissFailedPendingMailOps(
   accountId: string | null,
 ): Promise<number> {
@@ -480,6 +491,49 @@ export async function unsnoozeMessage(messageId: string): Promise<void> {
 
 export async function listSnoozed(): Promise<SnoozedMessage[]> {
   return invoke<SnoozedMessage[]>("list_snoozed");
+}
+
+// ─── RSS API ────────────────────────────────────────────────────────────────
+
+export async function listRssFeeds(): Promise<RssFeed[]> {
+  return invoke<RssFeed[]>("list_rss_feeds");
+}
+
+export async function addRssFeed(url: string): Promise<RssFeed> {
+  return invoke<RssFeed>("add_rss_feed", { request: { url } });
+}
+
+export async function deleteRssFeed(feedId: string): Promise<void> {
+  return invoke<void>("delete_rss_feed", { feedId });
+}
+
+export async function refreshRssFeed(feedId: string): Promise<RssFeed> {
+  return invoke<RssFeed>("refresh_rss_feed", { feedId });
+}
+
+export async function refreshAllRssFeeds(): Promise<RssFeed[]> {
+  return invoke<RssFeed[]>("refresh_all_rss_feeds");
+}
+
+export async function listRssItems(
+  feedId: string | null,
+  unreadOnly: boolean,
+  limit: number,
+  offset: number,
+): Promise<RssItemSummary[]> {
+  return invoke<RssItemSummary[]>("list_rss_items", { feedId, unreadOnly, limit, offset });
+}
+
+export async function getRssItem(itemId: string): Promise<RssItem | null> {
+  return invoke<RssItem | null>("get_rss_item", { itemId });
+}
+
+export async function markRssItemRead(itemId: string, isRead: boolean): Promise<void> {
+  return invoke<void>("mark_rss_item_read", { itemId, isRead });
+}
+
+export async function markAllRssItemsRead(feedId: string | null): Promise<number> {
+  return invoke<number>("mark_all_rss_items_read", { feedId });
 }
 
 // ─── Rules API ───────────────────────────────────────────────────────────────

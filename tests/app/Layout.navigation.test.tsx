@@ -117,6 +117,10 @@ vi.mock("../../src/features/starred/StarredView", () => ({
   default: () => <div>Starred panel</div>,
 }));
 
+vi.mock("../../src/features/rss/RssView", () => ({
+  default: () => <div>RSS panel</div>,
+}));
+
 vi.mock("../../src/app/useRealtimePreferenceSync", () => ({
   useRealtimePreferenceSync: vi.fn(),
 }));

@@ -30,6 +30,7 @@ const loadKanbanView = () => import("../features/kanban/KanbanView");
 const loadSearchView = () => import("../features/search/SearchView");
 const loadSnoozedView = () => import("../features/snoozed/SnoozedView");
 const loadStarredView = () => import("../features/starred/StarredView");
+const loadRssView = () => import("../features/rss/RssView");
 const preloadLazyViews = createLazyViewPreloader([
   loadSettingsView,
   loadComposeView,
@@ -37,6 +38,7 @@ const preloadLazyViews = createLazyViewPreloader([
   loadSearchView,
   loadSnoozedView,
   loadStarredView,
+  loadRssView,
 ]);
 
 const SettingsView = lazy(loadSettingsView);
@@ -45,6 +47,7 @@ const KanbanView = lazy(loadKanbanView);
 const SearchView = lazy(loadSearchView);
 const SnoozedView = lazy(loadSnoozedView);
 const StarredView = lazy(loadStarredView);
+const RssView = lazy(loadRssView);
 import { useTranslation } from "react-i18next";
 import i18next from "i18next";
 import { WifiOff } from "lucide-react";
@@ -137,6 +140,7 @@ export default function Layout() {
               {displayedView === "search" && <SearchView />}
               {displayedView === "snoozed" && <SnoozedView />}
               {displayedView === "starred" && <StarredView />}
+              {displayedView === "rss" && <RssView />}
               {displayedView === "compose" && <ComposeView key={composeKey} />}
             </Suspense>
           </ViewErrorBoundary>

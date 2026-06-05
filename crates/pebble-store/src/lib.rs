@@ -10,6 +10,7 @@ pub mod labels;
 pub mod messages;
 pub mod migrations;
 pub mod pending_ops;
+pub mod rss;
 pub mod rules;
 pub mod search_pending;
 pub mod secure_user_data;

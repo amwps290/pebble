@@ -1,0 +1,151 @@
+use crate::rss_service::{normalize_feed_url, RssService};
+use crate::state::AppState;
+use pebble_core::{
+    new_id, now_timestamp, AddRssFeedRequest, ListRssItemsParams, PebbleError, RssFeed, RssItem,
+    RssItemSummary,
+};
+use tauri::State;
+
+#[tauri::command]
+pub async fn list_rss_feeds(
+    state: State<'_, AppState>,
+) -> std::result::Result<Vec<RssFeed>, PebbleError> {
+    let store = state.store.clone();
+    tokio::task::spawn_blocking(move || store.list_rss_feeds())
+        .await
+        .map_err(|e| PebbleError::Internal(format!("Task join error: {e}")))?
+}
+
+#[tauri::command]
+pub async fn add_rss_feed(
+    state: State<'_, AppState>,
+    request: AddRssFeedRequest,
+) -> std::result::Result<RssFeed, PebbleError> {
+    let url = normalize_feed_url(&request.url)?;
+    if state.store.get_rss_feed_by_url(&url)?.is_some() {
+        return Err(PebbleError::Validation(
+            "RSS feed already exists".to_string(),
+        ));
+    }
+
+    let now = now_timestamp();
+    let feed = RssFeed {
+        id: new_id(),
+        title: url.clone(),
+        url,
+        site_url: None,
+        description: None,
+        etag: None,
+        last_modified: None,
+        last_fetched_at: None,
+        last_success_at: None,
+        last_error: None,
+        unread_count: 0,
+        created_at: now,
+        updated_at: now,
+    };
+    state.store.insert_rss_feed(&feed)?;
+
+    let service = RssService::new()?;
+    match service
+        .refresh_feed(state.store.clone(), feed.id.clone())
+        .await
+    {
+        Ok(feed) => Ok(feed),
+        Err(err) => {
+            tracing::warn!("Initial RSS refresh failed for {}: {}", feed.url, err);
+            state.store.get_rss_feed(&feed.id)?.ok_or(err)
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn delete_rss_feed(
+    state: State<'_, AppState>,
+    feed_id: String,
+) -> std::result::Result<(), PebbleError> {
+    let store = state.store.clone();
+    tokio::task::spawn_blocking(move || store.delete_rss_feed(&feed_id))
+        .await
+        .map_err(|e| PebbleError::Internal(format!("Task join error: {e}")))?
+}
+
+#[tauri::command]
+pub async fn refresh_rss_feed(
+    state: State<'_, AppState>,
+    feed_id: String,
+) -> std::result::Result<RssFeed, PebbleError> {
+    let service = RssService::new()?;
+    service.refresh_feed(state.store.clone(), feed_id).await
+}
+
+#[tauri::command]
+pub async fn refresh_all_rss_feeds(
+    state: State<'_, AppState>,
+) -> std::result::Result<Vec<RssFeed>, PebbleError> {
+    let feeds = state.store.list_rss_feeds()?;
+    let service = RssService::new()?;
+    for feed in feeds {
+        if let Err(err) = service
+            .refresh_feed(state.store.clone(), feed.id.clone())
+            .await
+        {
+            tracing::warn!("RSS refresh failed for {}: {}", feed.url, err);
+        }
+    }
+    state.store.list_rss_feeds()
+}
+
+#[tauri::command]
+pub async fn list_rss_items(
+    state: State<'_, AppState>,
+    feed_id: Option<String>,
+    unread_only: bool,
+    limit: u32,
+    offset: u32,
+) -> std::result::Result<Vec<RssItemSummary>, PebbleError> {
+    let store = state.store.clone();
+    let params = ListRssItemsParams {
+        feed_id,
+        unread_only,
+        limit,
+        offset,
+    };
+    tokio::task::spawn_blocking(move || store.list_rss_items(&params))
+        .await
+        .map_err(|e| PebbleError::Internal(format!("Task join error: {e}")))?
+}
+
+#[tauri::command]
+pub async fn get_rss_item(
+    state: State<'_, AppState>,
+    item_id: String,
+) -> std::result::Result<Option<RssItem>, PebbleError> {
+    let store = state.store.clone();
+    tokio::task::spawn_blocking(move || store.get_rss_item(&item_id))
+        .await
+        .map_err(|e| PebbleError::Internal(format!("Task join error: {e}")))?
+}
+
+#[tauri::command]
+pub async fn mark_rss_item_read(
+    state: State<'_, AppState>,
+    item_id: String,
+    is_read: bool,
+) -> std::result::Result<(), PebbleError> {
+    let store = state.store.clone();
+    tokio::task::spawn_blocking(move || store.mark_rss_item_read(&item_id, is_read))
+        .await
+        .map_err(|e| PebbleError::Internal(format!("Task join error: {e}")))?
+}
+
+#[tauri::command]
+pub async fn mark_all_rss_items_read(
+    state: State<'_, AppState>,
+    feed_id: Option<String>,
+) -> std::result::Result<usize, PebbleError> {
+    let store = state.store.clone();
+    tokio::task::spawn_blocking(move || store.mark_all_rss_items_read(feed_id.as_deref()))
+        .await
+        .map_err(|e| PebbleError::Internal(format!("Task join error: {e}")))?
+}

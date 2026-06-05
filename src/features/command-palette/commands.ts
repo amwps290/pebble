@@ -38,6 +38,12 @@ export function buildCommands(t: (key: string, defaultValue: string) => string):
       category: t("commands.navigation", "Navigation"),
       execute: () => useUIStore.getState().setActiveView("search"),
     },
+    {
+      id: "nav:rss",
+      name: t("commands.goToRss", "Go to RSS"),
+      category: t("commands.navigation", "Navigation"),
+      execute: () => useUIStore.getState().setActiveView("rss"),
+    },
     // View
     {
       id: "view:toggle-sidebar",

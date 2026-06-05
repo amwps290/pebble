@@ -20,6 +20,7 @@ pub mod network;
 pub mod notifications;
 pub mod oauth;
 pub mod pending_mail_ops;
+pub mod rss;
 pub mod rules;
 pub mod search;
 pub mod snooze;

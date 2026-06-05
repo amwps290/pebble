@@ -1,5 +1,6 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  AlertCircle,
   Inbox,
   Send,
   FileEdit,
@@ -12,21 +13,35 @@ import {
   Search,
   Clock,
   Star,
+  Radio,
+  Plus,
+  RefreshCw,
+  ChevronDown,
+  ChevronRight,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useUIStore } from "../stores/ui.store";
 import { isComposeDirty, useComposeStore } from "../stores/compose.store";
 import { useConfirmStore } from "../stores/confirm.store";
 import { useMailStore } from "../stores/mail.store";
-import { useAccountsQuery, useFoldersForAccountsQuery } from "../hooks/queries";
+import { useAccountsQuery, useFoldersForAccountsQuery, useRssFeedsQuery } from "../hooks/queries";
+import {
+  useAddRssFeedMutation,
+  useDeleteRssFeedMutation,
+  useRefreshAllRssFeedsMutation,
+} from "../hooks/mutations";
 import { useFolderUnreadCountsForAccounts } from "../hooks/queries/useFolderUnreadCounts";
+import { useRssStore } from "../stores/rss.store";
+import { useToastStore } from "../stores/toast.store";
 import {
   ALL_ACCOUNTS_SELECT_VALUE,
   buildAllAccountsFolders,
   sortFoldersForSidebar,
   unreadCountForFolder,
 } from "../lib/folderAggregation";
-import type { Account, Folder as FolderType } from "../lib/api";
+import { extractErrorMessage } from "../lib/extractErrorMessage";
+import { RssAddFeedDialog } from "../features/rss/RssAddFeedDialog";
+import type { Account, Folder as FolderType, RssFeed } from "../lib/api";
 
 const EMPTY_ACCOUNTS: Account[] = [];
 const EMPTY_FOLDERS: FolderType[] = [];
@@ -63,6 +78,9 @@ export default function Sidebar() {
   const activeAccountId = useMailStore((s) => s.activeAccountId);
   const setActiveAccountId = useMailStore((s) => s.setActiveAccountId);
   const setActiveFolderId = useMailStore((s) => s.setActiveFolderId);
+  const [mailExpanded, setMailExpanded] = useState(true);
+  const [rssExpanded, setRssExpanded] = useState(true);
+  const showMailContents = sidebarCollapsed || mailExpanded;
 
   const showUnread = useUIStore((s) => s.showFolderUnreadCount);
   const { data: accounts = EMPTY_ACCOUNTS } = useAccountsQuery();
@@ -129,14 +147,15 @@ export default function Sidebar() {
     return true;
   }
 
-  async function safeSetActiveView(view: Parameters<typeof setActiveView>[0]) {
+  async function safeSetActiveView(view: Parameters<typeof setActiveView>[0]): Promise<boolean> {
     if (isComposeDirty()) {
       const confirmed = await confirmDiscardDraft();
-      if (!confirmed) return;
+      if (!confirmed) return false;
       useComposeStore.getState().discardComposeAndSetActiveView(view);
-      return;
+      return true;
     }
     setActiveView(view);
+    return true;
   }
 
   async function handleFolderClick(folderId: string) {
@@ -192,126 +211,139 @@ export default function Sidebar() {
         />
       </nav>
 
-      {/* Section label */}
-      {!sidebarCollapsed && (
-        <div style={{
-          padding: "12px 10px 4px 10px",
-          fontSize: "11px",
-          fontWeight: 600,
-          color: "var(--color-text-secondary)",
-          textTransform: "uppercase",
-          letterSpacing: "0.5px",
-        }}>
-          {t("sidebar.mail", "Mail")}
-        </div>
-      )}
-
-      {/* Account switcher */}
-      {!sidebarCollapsed && accounts.length > 1 && (
-        <div style={{ padding: "0 10px 8px" }}>
-          <select
-            aria-label={t("settings.emailAccounts", "Email Accounts")}
-            value={activeAccountId || ALL_ACCOUNTS_SELECT_VALUE}
-            onChange={(e) => {
-              setActiveAccountId(e.target.value === ALL_ACCOUNTS_SELECT_VALUE ? null : e.target.value);
-              setActiveFolderId(null);
-            }}
-            style={{
-              width: "100%",
-              padding: "6px 10px",
-              fontSize: "13px",
-              borderRadius: "8px",
-              border: "1.5px solid color-mix(in srgb, var(--color-accent) 50%, var(--color-border))",
-              backgroundColor: "color-mix(in srgb, var(--color-accent) 6%, transparent)",
-              color: "var(--color-text-primary)",
-              cursor: "pointer",
-            }}
-          >
-            <option value={ALL_ACCOUNTS_SELECT_VALUE}>
-              {t("sidebar.allAccounts", "All accounts")}
-            </option>
-            {accounts.map((acc) => (
-              <option key={acc.id} value={acc.id}>
-                {acc.email}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-
-      {/* Folders section */}
-      <nav
-        className="scroll-region sidebar-folder-scroll"
-        aria-label={t("sidebar.mailFolders", "Mail folders")}
+      <div
+        className="scroll-region sidebar-sections-scroll"
         style={{
           flex: 1,
+          minHeight: 0,
           overflowY: "auto",
-          padding: "0 6px",
-          display: "flex",
-          flexDirection: "column",
-          gap: "1px",
+          paddingBottom: "6px",
         }}
       >
-        {hasRealFolders
-          ? dedupedFolders.flatMap((folder) => {
-              const items: React.ReactNode[] = [];
-              if (folder.role === "drafts") {
-                items.push(
-                  <SidebarButton
-                    key="__starred__"
-                    icon={<Star size={16} />}
-                    label={t("sidebar.starred", "Starred")}
-                    isActive={activeView === "starred"}
-                    collapsed={sidebarCollapsed}
-                    style={buttonBase}
-                    onClick={() => safeSetActiveView("starred")}
-                  />
-                );
-              }
-              const isActive = folder.id === activeFolderId && activeView === "inbox";
-              items.push(
-                <SidebarButton
-                  key={folder.id}
-                  icon={folderIcon(folder.role)}
-                  label={folderLabel(folder)}
-                  badge={showUnread ? unreadCountForFolder(folder.id, folders, unreadCounts) : undefined}
-                  isActive={isActive}
-                  collapsed={sidebarCollapsed}
-                  style={buttonBase}
-                  onClick={() => handleFolderClick(folder.id)}
-                />
-              );
-              return items;
-            })
-          : DEFAULT_FOLDERS.flatMap((df, index) => {
-              const items: React.ReactNode[] = [];
-              if (df.role === "drafts") {
-                items.push(
-                  <SidebarButton
-                    key="__starred__"
-                    icon={<Star size={16} />}
-                    label={t("sidebar.starred", "Starred")}
-                    isActive={activeView === "starred"}
-                    collapsed={sidebarCollapsed}
-                    style={buttonBase}
-                    onClick={() => safeSetActiveView("starred")}
-                  />
-                );
-              }
-              items.push(
-                <SidebarButton
-                  key={df.role}
-                  icon={ROLE_ICONS[df.role] || <Folder size={16} />}
-                  label={t(df.labelKey)}
-                  isActive={index === 0 && activeView === "inbox"}
-                  collapsed={sidebarCollapsed}
-                  style={buttonBase}
-                  onClick={() => safeSetActiveView("inbox")}
-                />
-              );
-              return items;
-            })}
-      </nav>
+        {!sidebarCollapsed && (
+          <SidebarSectionHeader
+            label={t("sidebar.mail", "Mail")}
+            expanded={mailExpanded}
+            onToggle={() => setMailExpanded((expanded) => !expanded)}
+          />
+        )}
+
+        {/* Account switcher */}
+        {!sidebarCollapsed && showMailContents && accounts.length > 1 && (
+          <div style={{ padding: "0 10px 8px" }}>
+            <select
+              aria-label={t("settings.emailAccounts", "Email Accounts")}
+              value={activeAccountId || ALL_ACCOUNTS_SELECT_VALUE}
+              onChange={(e) => {
+                setActiveAccountId(e.target.value === ALL_ACCOUNTS_SELECT_VALUE ? null : e.target.value);
+                setActiveFolderId(null);
+              }}
+              style={{
+                width: "100%",
+                padding: "6px 10px",
+                fontSize: "13px",
+                borderRadius: "8px",
+                border: "1.5px solid color-mix(in srgb, var(--color-accent) 50%, var(--color-border))",
+                backgroundColor: "color-mix(in srgb, var(--color-accent) 6%, transparent)",
+                color: "var(--color-text-primary)",
+                cursor: "pointer",
+              }}
+            >
+              <option value={ALL_ACCOUNTS_SELECT_VALUE}>
+                {t("sidebar.allAccounts", "All accounts")}
+              </option>
+              {accounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.email}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* Folders section */}
+        {showMailContents && (
+          <nav
+            className="sidebar-folder-scroll"
+            aria-label={t("sidebar.mailFolders", "Mail folders")}
+            style={{
+              padding: "0 6px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "1px",
+            }}
+          >
+            {hasRealFolders
+              ? dedupedFolders.flatMap((folder) => {
+                  const items: React.ReactNode[] = [];
+                  if (folder.role === "drafts") {
+                    items.push(
+                      <SidebarButton
+                        key="__starred__"
+                        icon={<Star size={16} />}
+                        label={t("sidebar.starred", "Starred")}
+                        isActive={activeView === "starred"}
+                        collapsed={sidebarCollapsed}
+                        style={buttonBase}
+                        onClick={() => safeSetActiveView("starred")}
+                      />
+                    );
+                  }
+                  const isActive = folder.id === activeFolderId && activeView === "inbox";
+                  items.push(
+                    <SidebarButton
+                      key={folder.id}
+                      icon={folderIcon(folder.role)}
+                      label={folderLabel(folder)}
+                      badge={showUnread ? unreadCountForFolder(folder.id, folders, unreadCounts) : undefined}
+                      isActive={isActive}
+                      collapsed={sidebarCollapsed}
+                      style={buttonBase}
+                      onClick={() => handleFolderClick(folder.id)}
+                    />
+                  );
+                  return items;
+                })
+              : DEFAULT_FOLDERS.flatMap((df, index) => {
+                  const items: React.ReactNode[] = [];
+                  if (df.role === "drafts") {
+                    items.push(
+                      <SidebarButton
+                        key="__starred__"
+                        icon={<Star size={16} />}
+                        label={t("sidebar.starred", "Starred")}
+                        isActive={activeView === "starred"}
+                        collapsed={sidebarCollapsed}
+                        style={buttonBase}
+                        onClick={() => safeSetActiveView("starred")}
+                      />
+                    );
+                  }
+                  items.push(
+                    <SidebarButton
+                      key={df.role}
+                      icon={ROLE_ICONS[df.role] || <Folder size={16} />}
+                      label={t(df.labelKey)}
+                      isActive={index === 0 && activeView === "inbox"}
+                      collapsed={sidebarCollapsed}
+                      style={buttonBase}
+                      onClick={() => safeSetActiveView("inbox")}
+                    />
+                  );
+                  return items;
+                })}
+          </nav>
+        )}
+
+        <RssSidebarSection
+          activeView={activeView}
+          collapsed={sidebarCollapsed}
+          expanded={rssExpanded}
+          buttonBase={buttonBase}
+          onActivateRss={() => safeSetActiveView("rss")}
+          onToggle={() => setRssExpanded((expanded) => !expanded)}
+        />
+      </div>
 
       {/* Divider */}
       <div
@@ -358,6 +390,250 @@ export default function Sidebar() {
         />
       </nav>
     </aside>
+  );
+}
+
+function SidebarSectionHeader({
+  label,
+  expanded,
+  onToggle,
+}: {
+  label: string;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="sidebar-section-header"
+      aria-expanded={expanded}
+      onClick={onToggle}
+    >
+      {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+      <span>{label}</span>
+    </button>
+  );
+}
+
+function RssSidebarSection({
+  activeView,
+  collapsed,
+  expanded,
+  buttonBase,
+  onActivateRss,
+  onToggle,
+}: {
+  activeView: string;
+  collapsed: boolean;
+  expanded: boolean;
+  buttonBase: React.CSSProperties;
+  onActivateRss: () => Promise<boolean>;
+  onToggle: () => void;
+}) {
+  const { t } = useTranslation();
+  const selectedFeedId = useRssStore((s) => s.selectedFeedId);
+  const setSelectedFeedId = useRssStore((s) => s.setSelectedFeedId);
+  const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const feedsQuery = useRssFeedsQuery();
+  const addFeed = useAddRssFeedMutation();
+  const deleteFeed = useDeleteRssFeedMutation();
+  const refreshAll = useRefreshAllRssFeedsMutation();
+
+  const feeds = feedsQuery.data ?? [];
+  const totalUnread = feeds.reduce((total, feed) => total + feed.unread_count, 0);
+
+  async function handleSelectFeed(feedId: string | null) {
+    const activated = await onActivateRss();
+    if (!activated) return;
+    setSelectedFeedId(feedId);
+  }
+
+  async function handleAddClick() {
+    const activated = await onActivateRss();
+    if (!activated) return;
+    setAddDialogOpen(true);
+  }
+
+  async function handleAddFeed(url: string) {
+    const feed = await addFeed.mutateAsync(url);
+    setSelectedFeedId(feed.id);
+    setAddDialogOpen(false);
+    if (feed.last_error) {
+      useToastStore.getState().addToast({
+        message: t("rss.addedWithError", "Feed added, but refresh failed"),
+        type: "info",
+      });
+    }
+  }
+
+  async function handleDeleteFeed(feed: RssFeed) {
+    const confirmed = await useConfirmStore.getState().confirm({
+      title: t("rss.deleteFeed", "Delete feed"),
+      message: t("rss.deleteFeedConfirm", "Delete {{title}} and its saved articles?", {
+        title: feed.title || feed.url,
+      }),
+      destructive: true,
+      confirmLabel: t("common.delete", "Delete"),
+    });
+    if (!confirmed) return;
+    await deleteFeed.mutateAsync(feed.id);
+    if (selectedFeedId === feed.id) {
+      setSelectedFeedId(null);
+    }
+  }
+
+  if (collapsed) {
+    return (
+      <nav
+        aria-label={t("rss.title", "RSS")}
+        style={{ padding: "8px 6px 0", display: "flex", flexDirection: "column", gap: "1px" }}
+      >
+        <SidebarButton
+          icon={<Radio size={16} />}
+          label={t("sidebar.rss", "RSS")}
+          badge={totalUnread}
+          isActive={activeView === "rss"}
+          collapsed={collapsed}
+          style={buttonBase}
+          onClick={() => handleSelectFeed(null)}
+        />
+      </nav>
+    );
+  }
+
+  return (
+    <section className="rss-sidebar-section" aria-label={t("rss.title", "RSS")}>
+      <div className="rss-sidebar-header">
+        <button
+          type="button"
+          className="rss-sidebar-toggle"
+          aria-expanded={expanded}
+          onClick={onToggle}
+        >
+          {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          <span>{t("sidebar.rss", "RSS")}</span>
+        </button>
+        <div className="rss-sidebar-actions">
+          <button
+            type="button"
+            className="rss-sidebar-icon-button"
+            title={t("rss.refreshAll", "Refresh all")}
+            aria-label={t("rss.refreshAll", "Refresh all")}
+            disabled={refreshAll.isPending}
+            onClick={() => refreshAll.mutate()}
+          >
+            <RefreshCw size={13} className={refreshAll.isPending ? "spinner" : undefined} />
+          </button>
+          <button
+            type="button"
+            className="rss-sidebar-icon-button"
+            title={t("rss.addFeed", "Add feed")}
+            aria-label={t("rss.addFeed", "Add feed")}
+            onClick={handleAddClick}
+          >
+            <Plus size={13} />
+          </button>
+        </div>
+      </div>
+
+      {expanded && (
+        <>
+          <nav className="rss-sidebar-feed-list" aria-label={t("rss.feeds", "RSS feeds")}>
+            <RssSidebarFeedRow
+              label={t("rss.allFeeds", "All feeds")}
+              active={activeView === "rss" && selectedFeedId === null}
+              unreadCount={totalUnread}
+              onClick={() => handleSelectFeed(null)}
+            />
+            {feeds.map((feed) => (
+              <RssSidebarFeedRow
+                key={feed.id}
+                label={feed.title || feed.url}
+                active={activeView === "rss" && selectedFeedId === feed.id}
+                unreadCount={feed.unread_count}
+                hasError={!!feed.last_error}
+                onClick={() => handleSelectFeed(feed.id)}
+                onDelete={() => handleDeleteFeed(feed)}
+                deleteLabel={t("rss.deleteFeed", "Delete feed")}
+              />
+            ))}
+          </nav>
+
+          {feedsQuery.isLoading && (
+            <div className="rss-sidebar-status">
+              <RefreshCw size={13} className="spinner" />
+              {t("common.loading", "Loading...")}
+            </div>
+          )}
+          {feedsQuery.error && feeds.length === 0 && (
+            <button className="rss-sidebar-status rss-sidebar-status--button" type="button" onClick={() => feedsQuery.refetch()}>
+              {extractErrorMessage(feedsQuery.error)}
+            </button>
+          )}
+        </>
+      )}
+
+      {addDialogOpen && (
+        <RssAddFeedDialog
+          loading={addFeed.isPending}
+          error={addFeed.error ? extractErrorMessage(addFeed.error) : null}
+          onSubmit={handleAddFeed}
+          onClose={() => setAddDialogOpen(false)}
+        />
+      )}
+    </section>
+  );
+}
+
+function RssSidebarFeedRow({
+  label,
+  active,
+  unreadCount,
+  hasError,
+  deleteLabel,
+  onClick,
+  onDelete,
+}: {
+  label: string;
+  active: boolean;
+  unreadCount: number;
+  hasError?: boolean;
+  deleteLabel?: string;
+  onClick: () => void;
+  onDelete?: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`rss-feed-row ${active ? "rss-feed-row--active" : ""}`}
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+    >
+      <span className="rss-feed-row__label">{label}</span>
+      {hasError && <AlertCircle className="rss-feed-row__error" size={13} />}
+      {unreadCount > 0 && <span className="rss-badge">{unreadCount}</span>}
+      {onDelete && (
+        <span
+          role="button"
+          tabIndex={0}
+          aria-label={deleteLabel}
+          className="rss-feed-row__delete"
+          onClick={(event) => {
+            event.stopPropagation();
+            onDelete();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              event.stopPropagation();
+              onDelete();
+            }
+          }}
+        >
+          <Trash2 size={13} />
+        </span>
+      )}
+    </button>
   );
 }
 

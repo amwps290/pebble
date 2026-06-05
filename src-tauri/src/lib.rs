@@ -2,6 +2,7 @@ mod account_colors;
 mod commands;
 mod events;
 mod realtime;
+mod rss_service;
 mod snooze_watcher;
 mod state;
 
@@ -555,6 +556,15 @@ pub fn run() {
             commands::drafts::save_draft,
             commands::drafts::delete_draft,
             commands::folder_counts::get_folder_unread_counts,
+            commands::rss::list_rss_feeds,
+            commands::rss::add_rss_feed,
+            commands::rss::delete_rss_feed,
+            commands::rss::refresh_rss_feed,
+            commands::rss::refresh_all_rss_feeds,
+            commands::rss::list_rss_items,
+            commands::rss::get_rss_item,
+            commands::rss::mark_rss_item_read,
+            commands::rss::mark_all_rss_items_read,
             commands::user_data::list_email_templates,
             commands::user_data::save_email_template,
             commands::user_data::delete_email_template,

@@ -227,6 +227,54 @@ export interface SnoozedMessage {
   return_to: string;
 }
 
+// ─── RSS types ───────────────────────────────────────────────────────────────
+
+/** @rust pebble-core/src/rss.rs -> RssFeed */
+export interface RssFeed {
+  id: string;
+  url: string;
+  title: string;
+  site_url: string | null;
+  description: string | null;
+  etag: string | null;
+  last_modified: string | null;
+  last_fetched_at: number | null;
+  last_success_at: number | null;
+  last_error: string | null;
+  unread_count: number;
+  created_at: number;
+  updated_at: number;
+}
+
+/** @rust pebble-core/src/rss.rs -> RssItemSummary */
+export interface RssItemSummary {
+  id: string;
+  feed_id: string;
+  feed_title: string | null;
+  guid: string | null;
+  url: string | null;
+  title: string;
+  author: string | null;
+  summary: string | null;
+  published_at: number | null;
+  is_read: boolean;
+  read_at: number | null;
+  is_starred: boolean;
+  created_at: number;
+  updated_at: number;
+}
+
+/** @rust pebble-core/src/rss.rs -> RssItem */
+export interface RssItem extends RssItemSummary {
+  content_html: string | null;
+  content_text: string | null;
+}
+
+/** @rust pebble-core/src/rss.rs -> AddRssFeedRequest */
+export interface AddRssFeedRequest {
+  url: string;
+}
+
 // ─── Trusted Sender types ───────────────────────────────────────────────────────
 
 /** @rust pebble-core/src/types.rs → TrustedSender */

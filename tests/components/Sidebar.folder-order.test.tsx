@@ -57,10 +57,33 @@ vi.mock("../../src/hooks/queries", () => ({
     data: mocks.folders,
     isFetched: true,
   }),
+  useRssFeedsQuery: () => ({
+    data: [],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
 }));
 
 vi.mock("../../src/hooks/queries/useFolderUnreadCounts", () => ({
   useFolderUnreadCountsForAccounts: () => ({ data: {} }),
+}));
+
+vi.mock("../../src/hooks/mutations", () => ({
+  useAddRssFeedMutation: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+    error: null,
+  }),
+  useDeleteRssFeedMutation: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+    error: null,
+  }),
+  useRefreshAllRssFeedsMutation: () => ({
+    mutate: vi.fn(),
+    isPending: false,
+  }),
 }));
 
 function folder(id: string, role: Folder["role"], sortOrder: number): Folder {
