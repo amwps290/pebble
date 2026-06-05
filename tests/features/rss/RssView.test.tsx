@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   refreshFeedMutate: vi.fn(),
   refreshAllMutate: vi.fn(),
   markReadMutate: vi.fn(),
+  markStarredMutate: vi.fn(),
   markAllReadMutate: vi.fn(),
 }));
 
@@ -72,6 +73,10 @@ vi.mock("../../../src/hooks/mutations", () => ({
   }),
   useMarkRssItemReadMutation: () => ({
     mutate: mocks.markReadMutate,
+    isPending: false,
+  }),
+  useMarkRssItemStarredMutation: () => ({
+    mutate: mocks.markStarredMutate,
     isPending: false,
   }),
   useMarkAllRssItemsReadMutation: () => ({
@@ -149,6 +154,7 @@ describe("RssView", () => {
       selectedFeedId: null,
       selectedItemId: null,
       unreadOnly: false,
+      starredOnly: false,
     });
   });
 
@@ -187,6 +193,30 @@ describe("RssView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mark unread" }));
 
     expect(mocks.markReadMutate).toHaveBeenCalledWith({ itemId: "item-1", isRead: false });
+  });
+
+  it("toggles saved state from the reader toolbar", () => {
+    mocks.feeds = [feed()];
+    mocks.items = [itemSummary({ is_read: true })];
+    mocks.item = fullItem({ is_read: true, is_starred: false });
+    useRssStore.setState({ selectedItemId: "item-1" });
+
+    render(<RssView />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(mocks.markStarredMutate).toHaveBeenCalledWith({ itemId: "item-1", isStarred: true });
+  });
+
+  it("toggles the saved-only filter", () => {
+    mocks.feeds = [feed()];
+    mocks.items = [itemSummary({ is_starred: true })];
+
+    render(<RssView />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Saved" }));
+
+    expect(useRssStore.getState().starredOnly).toBe(true);
   });
 
   it("renders plain content stored in the html field as text", () => {

@@ -65,6 +65,8 @@ pub struct ListRssItemsParams {
     pub feed_id: Option<String>,
     #[serde(default)]
     pub unread_only: bool,
+    #[serde(default)]
+    pub starred_only: bool,
     pub limit: u32,
     pub offset: u32,
 }

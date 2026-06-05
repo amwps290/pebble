@@ -564,6 +564,7 @@ pub fn run() {
             commands::rss::list_rss_items,
             commands::rss::get_rss_item,
             commands::rss::mark_rss_item_read,
+            commands::rss::mark_rss_item_starred,
             commands::rss::mark_all_rss_items_read,
             commands::user_data::list_email_templates,
             commands::user_data::save_email_template,

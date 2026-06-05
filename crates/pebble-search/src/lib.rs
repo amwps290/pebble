@@ -15,6 +15,14 @@ use schema::{build_schema, SearchSchema};
 
 const SNIPPET_MAX_LEN: usize = 150;
 
+fn floor_char_boundary(s: &str, index: usize) -> usize {
+    let mut i = index.min(s.len());
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
 fn schema_text_field_matches(
     existing_schema: &Schema,
     field_name: &str,
@@ -59,7 +67,7 @@ fn schema_needs_rebuild(existing_schema: &Schema) -> bool {
 fn make_snippet(doc: &TantivyDocument, field: tantivy::schema::Field) -> String {
     let body = doc.get_first(field).and_then(|v| v.as_str()).unwrap_or("");
     if body.len() > SNIPPET_MAX_LEN {
-        format!("{}…", &body[..body.floor_char_boundary(SNIPPET_MAX_LEN)])
+        format!("{}…", &body[..floor_char_boundary(body, SNIPPET_MAX_LEN)])
     } else {
         body.to_string()
     }

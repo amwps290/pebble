@@ -101,6 +101,7 @@ pub async fn list_rss_items(
     state: State<'_, AppState>,
     feed_id: Option<String>,
     unread_only: bool,
+    starred_only: bool,
     limit: u32,
     offset: u32,
 ) -> std::result::Result<Vec<RssItemSummary>, PebbleError> {
@@ -108,6 +109,7 @@ pub async fn list_rss_items(
     let params = ListRssItemsParams {
         feed_id,
         unread_only,
+        starred_only,
         limit,
         offset,
     };
@@ -135,6 +137,18 @@ pub async fn mark_rss_item_read(
 ) -> std::result::Result<(), PebbleError> {
     let store = state.store.clone();
     tokio::task::spawn_blocking(move || store.mark_rss_item_read(&item_id, is_read))
+        .await
+        .map_err(|e| PebbleError::Internal(format!("Task join error: {e}")))?
+}
+
+#[tauri::command]
+pub async fn mark_rss_item_starred(
+    state: State<'_, AppState>,
+    item_id: String,
+    is_starred: bool,
+) -> std::result::Result<(), PebbleError> {
+    let store = state.store.clone();
+    tokio::task::spawn_blocking(move || store.mark_rss_item_starred(&item_id, is_starred))
         .await
         .map_err(|e| PebbleError::Internal(format!("Task join error: {e}")))?
 }

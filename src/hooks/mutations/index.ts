@@ -7,5 +7,6 @@ export {
   useRefreshRssFeedMutation,
   useRefreshAllRssFeedsMutation,
   useMarkRssItemReadMutation,
+  useMarkRssItemStarredMutation,
   useMarkAllRssItemsReadMutation,
 } from "./useRssMutations";

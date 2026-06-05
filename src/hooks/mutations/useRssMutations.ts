@@ -4,6 +4,7 @@ import {
   deleteRssFeed,
   markAllRssItemsRead,
   markRssItemRead,
+  markRssItemStarred,
   refreshAllRssFeeds,
   refreshRssFeed,
 } from "@/lib/api";
@@ -57,6 +58,18 @@ export function useMarkRssItemReadMutation() {
       markRssItemRead(itemId, isRead),
     onSettled: (_data, _error, variables) => {
       invalidateRssLists(queryClient);
+      queryClient.invalidateQueries({ queryKey: rssItemQueryKey(variables.itemId) });
+    },
+  });
+}
+
+export function useMarkRssItemStarredMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ itemId, isStarred }: { itemId: string; isStarred: boolean }) =>
+      markRssItemStarred(itemId, isStarred),
+    onSettled: (_data, _error, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["rss-items"] });
       queryClient.invalidateQueries({ queryKey: rssItemQueryKey(variables.itemId) });
     },
   });

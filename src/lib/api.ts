@@ -518,10 +518,11 @@ export async function refreshAllRssFeeds(): Promise<RssFeed[]> {
 export async function listRssItems(
   feedId: string | null,
   unreadOnly: boolean,
+  starredOnly: boolean,
   limit: number,
   offset: number,
 ): Promise<RssItemSummary[]> {
-  return invoke<RssItemSummary[]>("list_rss_items", { feedId, unreadOnly, limit, offset });
+  return invoke<RssItemSummary[]>("list_rss_items", { feedId, unreadOnly, starredOnly, limit, offset });
 }
 
 export async function getRssItem(itemId: string): Promise<RssItem | null> {
@@ -530,6 +531,10 @@ export async function getRssItem(itemId: string): Promise<RssItem | null> {
 
 export async function markRssItemRead(itemId: string, isRead: boolean): Promise<void> {
   return invoke<void>("mark_rss_item_read", { itemId, isRead });
+}
+
+export async function markRssItemStarred(itemId: string, isStarred: boolean): Promise<void> {
+  return invoke<void>("mark_rss_item_starred", { itemId, isStarred });
 }
 
 export async function markAllRssItemsRead(feedId: string | null): Promise<number> {

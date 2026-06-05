@@ -9,6 +9,7 @@ import {
   Plus,
   Radio,
   RefreshCw,
+  Star,
 } from "lucide-react";
 import {
   useRssFeedsQuery,
@@ -20,6 +21,7 @@ import {
   useAddRssFeedMutation,
   useMarkAllRssItemsReadMutation,
   useMarkRssItemReadMutation,
+  useMarkRssItemStarredMutation,
   useRefreshRssFeedMutation,
 } from "@/hooks/mutations";
 import { useRssStore } from "@/stores/rss.store";
@@ -34,17 +36,20 @@ export default function RssView() {
   const selectedFeedId = useRssStore((s) => s.selectedFeedId);
   const selectedItemId = useRssStore((s) => s.selectedItemId);
   const unreadOnly = useRssStore((s) => s.unreadOnly);
+  const starredOnly = useRssStore((s) => s.starredOnly);
   const setSelectedFeedId = useRssStore((s) => s.setSelectedFeedId);
   const setSelectedItemId = useRssStore((s) => s.setSelectedItemId);
   const setUnreadOnly = useRssStore((s) => s.setUnreadOnly);
+  const setStarredOnly = useRssStore((s) => s.setStarredOnly);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
 
   const feedsQuery = useRssFeedsQuery();
-  const itemsQuery = useRssItemsQuery(selectedFeedId, unreadOnly, RSS_ITEMS_PAGE_SIZE, 0);
+  const itemsQuery = useRssItemsQuery(selectedFeedId, unreadOnly, starredOnly, RSS_ITEMS_PAGE_SIZE, 0);
   const itemQuery = useRssItemQuery(selectedItemId);
   const addFeed = useAddRssFeedMutation();
   const refreshFeed = useRefreshRssFeedMutation();
   const markRead = useMarkRssItemReadMutation();
+  const markStarred = useMarkRssItemStarredMutation();
   const markAllRead = useMarkAllRssItemsReadMutation();
 
   const feeds = feedsQuery.data ?? [];
@@ -143,6 +148,14 @@ export default function RssView() {
             >
               {t("rss.unreadOnly", "Unread")}
             </button>
+            <button
+              className={`rss-segment ${starredOnly ? "rss-segment--active" : ""}`}
+              onClick={() => setStarredOnly(!starredOnly)}
+              type="button"
+            >
+              <Star size={13} fill={starredOnly ? "currentColor" : "none"} />
+              {t("rss.savedOnly", "Saved")}
+            </button>
             <IconButton
               label={t("rss.markAllRead", "Mark all read")}
               disabled={markAllRead.isPending}
@@ -176,7 +189,7 @@ export default function RssView() {
           )}
           {!itemsQuery.isLoading && items.length === 0 && (
             <div className="rss-list-status">
-              {unreadOnly ? t("rss.noUnreadItems", "No unread articles") : t("rss.noItems", "No articles")}
+              {emptyItemsMessage(t, unreadOnly, starredOnly)}
             </div>
           )}
           {items.map((item) => (
@@ -195,6 +208,7 @@ export default function RssView() {
         loading={itemQuery.isLoading}
         error={itemQuery.error ? extractErrorMessage(itemQuery.error) : null}
         onToggleRead={(itemId, nextRead) => markRead.mutate({ itemId, isRead: nextRead })}
+        onToggleStarred={(itemId, nextStarred) => markStarred.mutate({ itemId, isStarred: nextStarred })}
       />
 
       {addDialogOpen && (
@@ -231,6 +245,9 @@ function ItemRow({
       </div>
       <div className="rss-item-row__title">{item.title}</div>
       {item.summary && <div className="rss-item-row__summary">{stripHtml(item.summary)}</div>}
+      {item.is_starred && (
+        <Star className="rss-item-row__star" size={14} fill="currentColor" aria-hidden="true" />
+      )}
     </button>
   );
 }
@@ -240,11 +257,13 @@ function ReaderPane({
   loading,
   error,
   onToggleRead,
+  onToggleStarred,
 }: {
   item: import("@/lib/api").RssItem | null;
   loading: boolean;
   error: string | null;
   onToggleRead: (itemId: string, nextRead: boolean) => void;
+  onToggleStarred: (itemId: string, nextStarred: boolean) => void;
 }) {
   const { t } = useTranslation();
   const htmlBody = item?.content_html?.trim() ?? "";
@@ -305,6 +324,15 @@ function ReaderPane({
           <button
             type="button"
             className="rss-button"
+            aria-pressed={item.is_starred}
+            onClick={() => onToggleStarred(item.id, !item.is_starred)}
+          >
+            <Star size={15} fill={item.is_starred ? "currentColor" : "none"} />
+            {item.is_starred ? t("rss.unsaveArticle", "Unsave") : t("rss.saveArticle", "Save")}
+          </button>
+          <button
+            type="button"
+            className="rss-button"
             onClick={() => onToggleRead(item.id, !item.is_read)}
           >
             {item.is_read ? <Mail size={15} /> : <MailOpen size={15} />}
@@ -331,6 +359,23 @@ function ReaderPane({
       </div>
     </article>
   );
+}
+
+function emptyItemsMessage(
+  t: ReturnType<typeof useTranslation>["t"],
+  unreadOnly: boolean,
+  starredOnly: boolean,
+): string {
+  if (unreadOnly && starredOnly) {
+    return t("rss.noSavedUnreadItems", "No saved unread articles");
+  }
+  if (starredOnly) {
+    return t("rss.noSavedItems", "No saved articles");
+  }
+  if (unreadOnly) {
+    return t("rss.noUnreadItems", "No unread articles");
+  }
+  return t("rss.noItems", "No articles");
 }
 
 function IconButton({

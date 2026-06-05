@@ -1,5 +1,5 @@
 use pebble_core::{ListRssItemsParams, Result, RssFeed, RssItem, RssItemSummary};
-use rusqlite::{params, OptionalExtension, Row};
+use rusqlite::{params, params_from_iter, OptionalExtension, Row, ToSql};
 
 use crate::Store;
 
@@ -350,69 +350,43 @@ impl Store {
         let limit = i64::from(clamp_limit(params.limit));
         let offset = i64::from(params.offset);
         self.with_read(|conn| {
+            let mut sql = format!(
+                "SELECT {RSS_ITEM_SUMMARY_SELECT}
+                 FROM rss_items i
+                 JOIN rss_feeds f ON f.id = i.feed_id"
+            );
+            let mut clauses: Vec<&str> = Vec::new();
+            let mut values: Vec<Box<dyn ToSql>> = Vec::new();
+
+            if let Some(feed_id) = params.feed_id.as_deref() {
+                clauses.push("i.feed_id = ?");
+                values.push(Box::new(feed_id.to_string()));
+            }
+            if params.unread_only {
+                clauses.push("i.is_read = 0");
+            }
+            if params.starred_only {
+                clauses.push("i.is_starred = 1");
+            }
+            if !clauses.is_empty() {
+                sql.push_str(" WHERE ");
+                sql.push_str(&clauses.join(" AND "));
+            }
+            sql.push_str(
+                " ORDER BY COALESCE(i.published_at, i.created_at) DESC, i.created_at DESC, i.id DESC
+                  LIMIT ? OFFSET ?",
+            );
+            values.push(Box::new(limit));
+            values.push(Box::new(offset));
+
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt.query_map(
+                params_from_iter(values.iter().map(|value| value.as_ref())),
+                row_to_rss_item_summary,
+            )?;
             let mut items = Vec::new();
-            match (params.feed_id.as_deref(), params.unread_only) {
-                (Some(feed_id), true) => {
-                    let sql = format!(
-                        "SELECT {RSS_ITEM_SUMMARY_SELECT}
-                         FROM rss_items i
-                         JOIN rss_feeds f ON f.id = i.feed_id
-                         WHERE i.feed_id = ?1 AND i.is_read = 0
-                         ORDER BY COALESCE(i.published_at, i.created_at) DESC, i.created_at DESC, i.id DESC
-                         LIMIT ?2 OFFSET ?3"
-                    );
-                    let mut stmt = conn.prepare(&sql)?;
-                    let rows =
-                        stmt.query_map(params![feed_id, limit, offset], row_to_rss_item_summary)?;
-                    for row in rows {
-                        items.push(row?);
-                    }
-                }
-                (Some(feed_id), false) => {
-                    let sql = format!(
-                        "SELECT {RSS_ITEM_SUMMARY_SELECT}
-                         FROM rss_items i
-                         JOIN rss_feeds f ON f.id = i.feed_id
-                         WHERE i.feed_id = ?1
-                         ORDER BY COALESCE(i.published_at, i.created_at) DESC, i.created_at DESC, i.id DESC
-                         LIMIT ?2 OFFSET ?3"
-                    );
-                    let mut stmt = conn.prepare(&sql)?;
-                    let rows =
-                        stmt.query_map(params![feed_id, limit, offset], row_to_rss_item_summary)?;
-                    for row in rows {
-                        items.push(row?);
-                    }
-                }
-                (None, true) => {
-                    let sql = format!(
-                        "SELECT {RSS_ITEM_SUMMARY_SELECT}
-                         FROM rss_items i
-                         JOIN rss_feeds f ON f.id = i.feed_id
-                         WHERE i.is_read = 0
-                         ORDER BY COALESCE(i.published_at, i.created_at) DESC, i.created_at DESC, i.id DESC
-                         LIMIT ?1 OFFSET ?2"
-                    );
-                    let mut stmt = conn.prepare(&sql)?;
-                    let rows = stmt.query_map(params![limit, offset], row_to_rss_item_summary)?;
-                    for row in rows {
-                        items.push(row?);
-                    }
-                }
-                (None, false) => {
-                    let sql = format!(
-                        "SELECT {RSS_ITEM_SUMMARY_SELECT}
-                         FROM rss_items i
-                         JOIN rss_feeds f ON f.id = i.feed_id
-                         ORDER BY COALESCE(i.published_at, i.created_at) DESC, i.created_at DESC, i.id DESC
-                         LIMIT ?1 OFFSET ?2"
-                    );
-                    let mut stmt = conn.prepare(&sql)?;
-                    let rows = stmt.query_map(params![limit, offset], row_to_rss_item_summary)?;
-                    for row in rows {
-                        items.push(row?);
-                    }
-                }
+            for row in rows {
+                items.push(row?);
             }
             Ok(items)
         })
@@ -447,6 +421,20 @@ impl Store {
                     now,
                     item_id,
                 ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn mark_rss_item_starred(&self, item_id: &str, is_starred: bool) -> Result<()> {
+        self.with_write(|conn| {
+            let now = pebble_core::now_timestamp();
+            conn.execute(
+                "UPDATE rss_items
+                 SET is_starred = ?1,
+                     updated_at = ?2
+                 WHERE id = ?3",
+                params![is_starred as i32, now, item_id],
             )?;
             Ok(())
         })
@@ -542,6 +530,7 @@ mod tests {
         ListRssItemsParams {
             feed_id: feed_id.map(str::to_string),
             unread_only,
+            starred_only: false,
             limit: 50,
             offset: 0,
         }
@@ -606,6 +595,54 @@ mod tests {
         assert_eq!(stored.title, "Updated title");
         assert!(stored.is_read);
         assert!(stored.read_at.is_some());
+    }
+
+    #[test]
+    fn rss_items_can_be_starred_and_filtered() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .insert_rss_feed(&sample_feed("feed-1", "https://example.com/feed.xml"))
+            .unwrap();
+        store
+            .upsert_rss_items(&[
+                sample_item("feed-1", "item-1", Some("guid-1"), Some("https://example.com/one")),
+                sample_item("feed-1", "item-2", Some("guid-2"), Some("https://example.com/two")),
+            ])
+            .unwrap();
+
+        store.mark_rss_item_starred("item-2", true).unwrap();
+
+        let mut params = list_params(Some("feed-1"), false);
+        params.starred_only = true;
+        let items = store.list_rss_items(&params).unwrap();
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "item-2");
+        assert!(items[0].is_starred);
+    }
+
+    #[test]
+    fn rss_upsert_preserves_starred_state() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .insert_rss_feed(&sample_feed("feed-1", "https://example.com/feed.xml"))
+            .unwrap();
+        let mut item = sample_item(
+            "feed-1",
+            "item-1",
+            Some("guid-1"),
+            Some("https://example.com/one"),
+        );
+        store.upsert_rss_items(&[item.clone()]).unwrap();
+        store.mark_rss_item_starred("item-1", true).unwrap();
+
+        item.title = "Updated title".to_string();
+        item.updated_at = 200;
+        store.upsert_rss_items(&[item]).unwrap();
+
+        let stored = store.get_rss_item("item-1").unwrap().unwrap();
+        assert_eq!(stored.title, "Updated title");
+        assert!(stored.is_starred);
     }
 
     #[test]
