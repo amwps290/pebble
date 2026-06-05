@@ -31,6 +31,7 @@ lettre = { workspace = true }
 reqwest = { workspace = true }
 semver = { workspace = true }
 feed-rs = "2"
+quick-xml = "0.37"
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.7"

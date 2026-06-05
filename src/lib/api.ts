@@ -15,6 +15,7 @@ export type {
   EmailAddress,
   Folder,
   HttpProxyConfig,
+  ImportRssOpmlResult,
   ImportedBackgroundImage,
   KanbanCard,
   KanbanColumnType,
@@ -51,6 +52,7 @@ import type {
   ConnectionSecurity,
   Folder,
   HttpProxyConfig,
+  ImportRssOpmlResult,
   KanbanCard,
   KanbanColumnType,
   KnownContact,
@@ -503,6 +505,14 @@ export async function addRssFeed(url: string): Promise<RssFeed> {
   return invoke<RssFeed>("add_rss_feed", { request: { url } });
 }
 
+export async function exportRssOpml(): Promise<string> {
+  return invoke<string>("export_rss_opml");
+}
+
+export async function importRssOpml(data: string): Promise<ImportRssOpmlResult> {
+  return invoke<ImportRssOpmlResult>("import_rss_opml", { data });
+}
+
 export async function deleteRssFeed(feedId: string): Promise<void> {
   return invoke<void>("delete_rss_feed", { feedId });
 }
@@ -519,10 +529,18 @@ export async function listRssItems(
   feedId: string | null,
   unreadOnly: boolean,
   starredOnly: boolean,
+  query: string,
   limit: number,
   offset: number,
 ): Promise<RssItemSummary[]> {
-  return invoke<RssItemSummary[]>("list_rss_items", { feedId, unreadOnly, starredOnly, limit, offset });
+  return invoke<RssItemSummary[]>("list_rss_items", {
+    feedId,
+    unreadOnly,
+    starredOnly,
+    query: query.trim() || null,
+    limit,
+    offset,
+  });
 }
 
 export async function getRssItem(itemId: string): Promise<RssItem | null> {

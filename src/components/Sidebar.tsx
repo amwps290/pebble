@@ -441,6 +441,7 @@ function RssSidebarSection({
 
   const feeds = feedsQuery.data ?? [];
   const totalUnread = feeds.reduce((total, feed) => total + feed.unread_count, 0);
+  const feedGroups = useMemo(() => groupRssFeedsByCategory(feeds), [feeds]);
 
   async function handleSelectFeed(feedId: string | null) {
     const activated = await onActivateRss();
@@ -545,7 +546,7 @@ function RssSidebarSection({
               unreadCount={totalUnread}
               onClick={() => handleSelectFeed(null)}
             />
-            {feeds.map((feed) => (
+            {feedGroups.uncategorized.map((feed) => (
               <RssSidebarFeedRow
                 key={feed.id}
                 label={feed.title || feed.url}
@@ -556,6 +557,26 @@ function RssSidebarSection({
                 onDelete={() => handleDeleteFeed(feed)}
                 deleteLabel={t("rss.deleteFeed", "Delete feed")}
               />
+            ))}
+            {feedGroups.groups.map((group) => (
+              <div className="rss-sidebar-feed-group" key={group.category}>
+                <div className="rss-sidebar-feed-group__heading">
+                  <span>{group.category}</span>
+                  {group.unreadCount > 0 && <span className="rss-badge">{group.unreadCount}</span>}
+                </div>
+                {group.feeds.map((feed) => (
+                  <RssSidebarFeedRow
+                    key={feed.id}
+                    label={feed.title || feed.url}
+                    active={activeView === "rss" && selectedFeedId === feed.id}
+                    unreadCount={feed.unread_count}
+                    hasError={!!feed.last_error}
+                    onClick={() => handleSelectFeed(feed.id)}
+                    onDelete={() => handleDeleteFeed(feed)}
+                    deleteLabel={t("rss.deleteFeed", "Delete feed")}
+                  />
+                ))}
+              </div>
             ))}
           </nav>
 
@@ -583,6 +604,36 @@ function RssSidebarSection({
       )}
     </section>
   );
+}
+
+type RssFeedGroup = {
+  category: string;
+  feeds: RssFeed[];
+  unreadCount: number;
+};
+
+function groupRssFeedsByCategory(feeds: RssFeed[]): { uncategorized: RssFeed[]; groups: RssFeedGroup[] } {
+  const uncategorized: RssFeed[] = [];
+  const byCategory = new Map<string, RssFeed[]>();
+
+  for (const feed of feeds) {
+    const category = feed.category?.trim();
+    if (!category) {
+      uncategorized.push(feed);
+      continue;
+    }
+    byCategory.set(category, [...(byCategory.get(category) ?? []), feed]);
+  }
+
+  const groups = Array.from(byCategory.entries())
+    .map(([category, groupFeeds]) => ({
+      category,
+      feeds: groupFeeds,
+      unreadCount: groupFeeds.reduce((total, feed) => total + feed.unread_count, 0),
+    }))
+    .sort((a, b) => a.category.localeCompare(b.category));
+
+  return { uncategorized, groups };
 }
 
 function RssSidebarFeedRow({

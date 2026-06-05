@@ -235,6 +235,7 @@ export interface RssFeed {
   url: string;
   title: string;
   site_url: string | null;
+  category: string | null;
   description: string | null;
   etag: string | null;
   last_modified: string | null;
@@ -273,6 +274,15 @@ export interface RssItem extends RssItemSummary {
 /** @rust pebble-core/src/rss.rs -> AddRssFeedRequest */
 export interface AddRssFeedRequest {
   url: string;
+}
+
+/** @rust src-tauri/src/commands/rss.rs -> ImportRssOpmlResult */
+export interface ImportRssOpmlResult {
+  added_count: number;
+  skipped_count: number;
+  error_count: number;
+  feeds: RssFeed[];
+  errors: string[];
 }
 
 // ─── Trusted Sender types ───────────────────────────────────────────────────────

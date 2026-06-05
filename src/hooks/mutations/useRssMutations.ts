@@ -2,6 +2,8 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 import {
   addRssFeed,
   deleteRssFeed,
+  exportRssOpml,
+  importRssOpml,
   markAllRssItemsRead,
   markRssItemRead,
   markRssItemStarred,
@@ -20,6 +22,20 @@ export function useAddRssFeedMutation() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (url: string) => addRssFeed(url),
+    onSuccess: () => invalidateRssLists(queryClient),
+  });
+}
+
+export function useExportRssOpmlMutation() {
+  return useMutation({
+    mutationFn: exportRssOpml,
+  });
+}
+
+export function useImportRssOpmlMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: string) => importRssOpml(data),
     onSuccess: () => invalidateRssLists(queryClient),
   });
 }

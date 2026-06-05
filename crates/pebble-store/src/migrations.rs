@@ -2,7 +2,7 @@ use pebble_core::{build_snippet, PebbleError, Result};
 use rusqlite::{Connection, OptionalExtension};
 use std::collections::HashSet;
 
-const CURRENT_VERSION: u32 = 14;
+const CURRENT_VERSION: u32 = 15;
 const ACCOUNT_COLOR_PRESETS: [&str; 12] = [
     "#0ea5e9", "#22c55e", "#f59e0b", "#8b5cf6", "#f43f5e", "#14b8a6", "#6366f1", "#f97316",
     "#06b6d4", "#ec4899", "#84cc16", "#3b82f6",
@@ -407,6 +407,19 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             .map_err(|e| PebbleError::Storage(format!("Migration V14 commit failed: {e}")))?;
     }
 
+    if version < 15 {
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| PebbleError::Storage(format!("Migration V15 begin failed: {e}")))?;
+        if tx.prepare("SELECT category FROM rss_feeds LIMIT 0").is_err() {
+            tx.execute_batch("ALTER TABLE rss_feeds ADD COLUMN category TEXT;")
+                .map_err(|e| PebbleError::Storage(format!("Migration V15 failed: {e}")))?;
+        }
+        set_schema_version(&tx, CURRENT_VERSION)?;
+        tx.commit()
+            .map_err(|e| PebbleError::Storage(format!("Migration V15 commit failed: {e}")))?;
+    }
+
     Ok(())
 }
 
@@ -556,6 +569,7 @@ CREATE TABLE IF NOT EXISTS rss_feeds (
     url TEXT NOT NULL UNIQUE,
     title TEXT NOT NULL DEFAULT '',
     site_url TEXT,
+    category TEXT,
     description TEXT,
     etag TEXT,
     last_modified TEXT,
@@ -734,9 +748,41 @@ mod tests {
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
         assert_eq!(version, CURRENT_VERSION);
-        conn.prepare("SELECT id, url, title FROM rss_feeds LIMIT 0")
+        conn.prepare("SELECT id, url, title, category FROM rss_feeds LIMIT 0")
             .expect("rss_feeds should exist after V14");
         conn.prepare("SELECT id, feed_id, title FROM rss_items LIMIT 0")
             .expect("rss_items should exist after V14");
+    }
+
+    #[test]
+    fn migration_v15_adds_rss_feed_category() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE rss_feeds (
+                id TEXT PRIMARY KEY,
+                url TEXT NOT NULL UNIQUE,
+                title TEXT NOT NULL DEFAULT '',
+                site_url TEXT,
+                description TEXT,
+                etag TEXT,
+                last_modified TEXT,
+                last_fetched_at INTEGER,
+                last_success_at INTEGER,
+                last_error TEXT,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            PRAGMA user_version = 14;",
+        )
+        .unwrap();
+
+        run_migrations(&conn).unwrap();
+
+        let version: u32 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, CURRENT_VERSION);
+        conn.prepare("SELECT category FROM rss_feeds LIMIT 0")
+            .expect("rss_feeds.category should exist after V15");
     }
 }

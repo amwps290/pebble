@@ -3,7 +3,7 @@ use rusqlite::{params, params_from_iter, OptionalExtension, Row, ToSql};
 
 use crate::Store;
 
-const RSS_FEED_SELECT: &str = "f.id, f.url, f.title, f.site_url, f.description, f.etag, \
+const RSS_FEED_SELECT: &str = "f.id, f.url, f.title, f.site_url, f.category, f.description, f.etag, \
     f.last_modified, f.last_fetched_at, f.last_success_at, f.last_error, \
     COALESCE(unread.unread_count, 0), f.created_at, f.updated_at";
 
@@ -25,21 +25,22 @@ fn rss_feed_unread_join() -> &'static str {
 }
 
 fn row_to_rss_feed(row: &Row) -> rusqlite::Result<RssFeed> {
-    let unread_count: i64 = row.get(10)?;
+    let unread_count: i64 = row.get(11)?;
     Ok(RssFeed {
         id: row.get(0)?,
         url: row.get(1)?,
         title: row.get(2)?,
         site_url: row.get(3)?,
-        description: row.get(4)?,
-        etag: row.get(5)?,
-        last_modified: row.get(6)?,
-        last_fetched_at: row.get(7)?,
-        last_success_at: row.get(8)?,
-        last_error: row.get(9)?,
+        category: row.get(4)?,
+        description: row.get(5)?,
+        etag: row.get(6)?,
+        last_modified: row.get(7)?,
+        last_fetched_at: row.get(8)?,
+        last_success_at: row.get(9)?,
+        last_error: row.get(10)?,
         unread_count: unread_count.max(0) as u32,
-        created_at: row.get(11)?,
-        updated_at: row.get(12)?,
+        created_at: row.get(12)?,
+        updated_at: row.get(13)?,
     })
 }
 
@@ -88,7 +89,40 @@ fn row_to_rss_item(row: &Row) -> rusqlite::Result<RssItem> {
 }
 
 fn clamp_limit(limit: u32) -> u32 {
-    limit.clamp(1, 200)
+    limit.clamp(1, 1_000)
+}
+
+fn fallback_rss_item_identity(item: &RssItem) -> Option<(&str, Option<&str>)> {
+    let title = item.title.trim();
+    let author = item
+        .author
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if title.is_empty() || (item.published_at.is_none() && author.is_none()) {
+        return None;
+    }
+    Some((title, author))
+}
+
+fn rss_search_like_pattern(query: &str) -> Option<String> {
+    let query = query.trim();
+    if query.is_empty() {
+        return None;
+    }
+
+    let mut pattern = String::from("%");
+    for ch in query.chars() {
+        match ch {
+            '\\' | '%' | '_' => {
+                pattern.push('\\');
+                pattern.push(ch);
+            }
+            _ => pattern.push(ch),
+        }
+    }
+    pattern.push('%');
+    Some(pattern)
 }
 
 impl Store {
@@ -96,14 +130,15 @@ impl Store {
         self.with_write(|conn| {
             conn.execute(
                 "INSERT INTO rss_feeds (
-                    id, url, title, site_url, description, etag, last_modified,
+                    id, url, title, site_url, category, description, etag, last_modified,
                     last_fetched_at, last_success_at, last_error, created_at, updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                 params![
                     feed.id,
                     feed.url,
                     feed.title,
                     feed.site_url,
+                    feed.category,
                     feed.description,
                     feed.etag,
                     feed.last_modified,
@@ -124,7 +159,9 @@ impl Store {
                 "SELECT {RSS_FEED_SELECT}
                  FROM rss_feeds f
                  {}
-                 ORDER BY f.title COLLATE NOCASE ASC, f.created_at ASC",
+                 ORDER BY COALESCE(f.category, '') COLLATE NOCASE ASC,
+                          f.title COLLATE NOCASE ASC,
+                          f.created_at ASC",
                 rss_feed_unread_join()
             );
             let mut stmt = conn.prepare(&sql)?;
@@ -280,6 +317,31 @@ impl Store {
                             .optional()?;
                     }
                 }
+                if existing_id.is_none() {
+                    if let Some((title, author)) = fallback_rss_item_identity(item) {
+                        existing_id = tx
+                            .query_row(
+                                "SELECT id FROM rss_items
+                                 WHERE feed_id = ?1
+                                   AND guid IS NULL
+                                   AND url IS NULL
+                                   AND TRIM(title) = ?2
+                                   AND (
+                                     published_at = ?3
+                                     OR (published_at IS NULL AND ?3 IS NULL)
+                                   )
+                                   AND (
+                                     NULLIF(TRIM(author), '') = ?4
+                                     OR (NULLIF(TRIM(author), '') IS NULL AND ?4 IS NULL)
+                                   )
+                                 ORDER BY created_at ASC, id ASC
+                                 LIMIT 1",
+                                params![item.feed_id, title, item.published_at, author],
+                                |row| row.get::<_, String>(0),
+                            )
+                            .optional()?;
+                    }
+                }
 
                 if let Some(existing_id) = existing_id {
                     tx.execute(
@@ -367,6 +429,22 @@ impl Store {
             }
             if params.starred_only {
                 clauses.push("i.is_starred = 1");
+            }
+            if let Some(pattern) = params
+                .query
+                .as_deref()
+                .and_then(rss_search_like_pattern)
+            {
+                clauses.push(
+                    "(i.title LIKE ? ESCAPE '\\'
+                      OR COALESCE(i.summary, '') LIKE ? ESCAPE '\\'
+                      OR COALESCE(i.author, '') LIKE ? ESCAPE '\\'
+                      OR f.title LIKE ? ESCAPE '\\')",
+                );
+                values.push(Box::new(pattern.clone()));
+                values.push(Box::new(pattern.clone()));
+                values.push(Box::new(pattern.clone()));
+                values.push(Box::new(pattern));
             }
             if !clauses.is_empty() {
                 sql.push_str(" WHERE ");
@@ -493,6 +571,7 @@ mod tests {
             url: url.to_string(),
             title: "Example Feed".to_string(),
             site_url: Some("https://example.com".to_string()),
+            category: None,
             description: Some("Example description".to_string()),
             etag: None,
             last_modified: None,
@@ -531,6 +610,7 @@ mod tests {
             feed_id: feed_id.map(str::to_string),
             unread_only,
             starred_only: false,
+            query: None,
             limit: 50,
             offset: 0,
         }
@@ -622,6 +702,38 @@ mod tests {
     }
 
     #[test]
+    fn rss_items_can_be_filtered_by_search_query() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .insert_rss_feed(&sample_feed("feed-1", "https://example.com/feed.xml"))
+            .unwrap();
+        let mut rust_item = sample_item(
+            "feed-1",
+            "item-1",
+            Some("guid-1"),
+            Some("https://example.com/rust"),
+        );
+        rust_item.title = "Rust release notes".to_string();
+        let mut design_item = sample_item(
+            "feed-1",
+            "item-2",
+            Some("guid-2"),
+            Some("https://example.com/design"),
+        );
+        design_item.title = "Design digest".to_string();
+        store
+            .upsert_rss_items(&[rust_item, design_item])
+            .unwrap();
+
+        let mut params = list_params(Some("feed-1"), false);
+        params.query = Some("rust".to_string());
+        let items = store.list_rss_items(&params).unwrap();
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "item-1");
+    }
+
+    #[test]
     fn rss_upsert_preserves_starred_state() {
         let store = Store::open_in_memory().unwrap();
         store
@@ -664,6 +776,48 @@ mod tests {
             .list_rss_items(&list_params(Some("feed-1"), false))
             .unwrap();
         assert_eq!(items[0].title, "Updated by URL");
+    }
+
+    #[test]
+    fn rss_upsert_dedupes_by_fallback_identity_when_guid_and_url_are_missing() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .insert_rss_feed(&sample_feed("feed-1", "https://example.com/feed.xml"))
+            .unwrap();
+        let mut item = sample_item("feed-1", "item-1", None, None);
+        item.title = "Stable title".to_string();
+        item.author = Some("Ada".to_string());
+        item.published_at = Some(500);
+        store.upsert_rss_items(&[item.clone()]).unwrap();
+        store.mark_rss_item_read("item-1", true).unwrap();
+
+        item.id = "item-2".to_string();
+        item.summary = Some("Updated summary".to_string());
+        item.updated_at = 600;
+        store.upsert_rss_items(&[item]).unwrap();
+
+        assert_eq!(store.count_rss_items(Some("feed-1")).unwrap(), 1);
+        let stored = store.get_rss_item("item-1").unwrap().unwrap();
+        assert_eq!(stored.summary.as_deref(), Some("Updated summary"));
+        assert!(stored.is_read);
+    }
+
+    #[test]
+    fn rss_upsert_keeps_title_only_items_separate_without_guid_or_url() {
+        let store = Store::open_in_memory().unwrap();
+        store
+            .insert_rss_feed(&sample_feed("feed-1", "https://example.com/feed.xml"))
+            .unwrap();
+        let mut first = sample_item("feed-1", "item-1", None, None);
+        first.author = None;
+        first.published_at = None;
+        let mut second = first.clone();
+        second.id = "item-2".to_string();
+        second.updated_at = 200;
+
+        store.upsert_rss_items(&[first, second]).unwrap();
+
+        assert_eq!(store.count_rss_items(Some("feed-1")).unwrap(), 2);
     }
 
     #[test]

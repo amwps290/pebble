@@ -4,6 +4,8 @@ export { useSyncMutation } from "./useSyncMutation";
 export {
   useAddRssFeedMutation,
   useDeleteRssFeedMutation,
+  useExportRssOpmlMutation,
+  useImportRssOpmlMutation,
   useRefreshRssFeedMutation,
   useRefreshAllRssFeedsMutation,
   useMarkRssItemReadMutation,

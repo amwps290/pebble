@@ -175,6 +175,7 @@ describe("Sidebar navigation", () => {
       url: "https://example.com/feed.xml",
       title: "Example Feed",
       site_url: "https://example.com",
+      category: null,
       description: null,
       etag: null,
       last_modified: null,

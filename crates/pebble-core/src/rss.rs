@@ -6,6 +6,7 @@ pub struct RssFeed {
     pub url: String,
     pub title: String,
     pub site_url: Option<String>,
+    pub category: Option<String>,
     pub description: Option<String>,
     pub etag: Option<String>,
     pub last_modified: Option<String>,
@@ -67,6 +68,8 @@ pub struct ListRssItemsParams {
     pub unread_only: bool,
     #[serde(default)]
     pub starred_only: bool,
+    #[serde(default)]
+    pub query: Option<String>,
     pub limit: u32,
     pub offset: u32,
 }
